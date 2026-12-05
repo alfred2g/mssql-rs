@@ -1,0 +1,139 @@
+@startuml mssql-rs-tests
+' Tests, benchmarks and CI around microsoft/mssql-rs: which pipeline runs which tests, which component they
+' verify (grouping) and what they run against. Companion of mssql-rs-functionality.puml (runtime view, no tests).
+' Snapshot: microsoft/mssql-rs main @ 4dfb6cf (2026-12-04). Sources: .pipeline/*.yml,
+' .pipeline/templates/validation-stages.yml, .github/workflows/*.yml, kerberos-test/, */fuzz/fuzz_targets,
+' mssql-tds-bench, mssql-odbc-bench, mssql-odbc/tests/e2e. Rust counts = #[test] / #[tokio::test] attributes,
+' pytest counts = test functions, C++ counts = TEST / TEST_F / ODBC_TEST_F macros.
+skinparam defaultFontName "DejaVu Sans"
+skinparam defaultFontSize 12
+skinparam shadowing false
+skinparam ArrowColor #555555
+skinparam ArrowFontSize 10
+skinparam ArrowFontColor #333333
+skinparam nodesep 14
+skinparam ranksep 90
+skinparam legendBackgroundColor #FAFAFA
+skinparam legendFontSize 11
+skinparam package {
+  BorderColor #777777
+  FontSize 14
+  FontStyle bold
+}
+skinparam component {
+  BackgroundColor<<ci>> #FFE9D6
+  BorderColor<<ci>> #B25A00
+  BackgroundColor<<dev>> #EEF4FC
+  BorderColor<<dev>> #7A9CCB
+  BackgroundColor<<ms>> #FFF1D6
+  BorderColor<<ms>> #C77700
+  BackgroundColor<<svc>> #E6F4EA
+  BorderColor<<svc>> #2E7D32
+  BackgroundColor<<os>> #F3E8F7
+  BorderColor<<os>> #7B1FA2
+}
+skinparam database {
+  BackgroundColor<<svc>> #E6F4EA
+  BorderColor<<svc>> #2E7D32
+}
+hide stereotype
+left to right direction
+
+title microsoft/mssql-rs — tests, benchmarks and CI: what verifies what\n<size:11>Snapshot: main @ 4dfb6cf (2026-12-04) · tests are grouped by the component they verify · solid arrow = runs / uses · dashed arrow = compared against (reference) · runtime architecture: mssql-rs-functionality.svg</size>
+
+package "EXTERNAL · CI — Azure DevOps sqlclientdrivers (projects mssql-rs + public) · GitHub Actions" as P_CI {
+  component "<b>Validation</b> — shared stages: templates/validation-stages.yml\n<b>PR validation</b> (validation-pipeline.yml) — every pull request:\n  build + test on Windows x64 / ARM64, Linux x64 / ARM64, macOS\n  Kerberos (2 profiles) · mssql-python cross-repo · merged coverage\n<b>GH-CI Build and Test</b> (validation-pipeline-ci.yml) — every merge to main:\n  same build + test and cross-repo jobs, plus Linux matrix (10 images),\n  Kerberos (7 profiles) and Private Link smoke\n  manual options: Long-Haul BCP (30 min) · native JSON parity" as valid <<ci>>
+  component "<b>GitHub Actions</b> — pull requests\nPR Code Coverage: diff coverage of the validation run\nCoverage Workflow Tests · PR Linked Issue Check\nCodeQL (also on main and weekly)" as gha <<ci>>
+  component "<b>Rust TDS Lib Fuzz Testing</b> (fuzz-pipeline.yml)\nevery 3 h on main · 17 of the 19 targets\n3 × 30 min + 14 × 5 min" as fuzzpl <<ci>>
+  component "<b>mssql-odbc multithreaded stress</b> (odbc-stress-pipeline.yml)\nweekly, Sunday · the 211 concurrent e2e variants with\nmore threads and iterations · Linux (unixODBC) + Windows" as stresspl <<ci>>
+  component "<b>TDS performance</b>\nbenchmark-pipeline.yml — every PR: PR vs target branch (Linux x64)\nperf-baseline-linux / -windows — weekly, Monday:\ncurrent commit vs pinned baseline commit" as tdsperfpl <<ci>>
+  component "<b>ODBC performance</b>\nodbc-perf-baseline-linux / -windows — on demand:\ncandidate vs pinned mssql-odbc vs msodbcsql18 · regression gate" as odbcperfpl <<ci>>
+}
+
+package "INTERNAL · tests in microsoft/mssql-rs, grouped by the component they verify   (orange box = test suite from another repo)" as P_T {
+  package "mssql-tds  (TDS engine)" as T_TDS {
+    component "<b>Rust tests</b> ≈ 3,580\nunit + 55 integration-test files\n(live SQL Server or mock TDS)" as tds_rust <<dev>>
+    component "<b>kerberos-test</b> — Kerberos lab in Docker\nSamba AD DC (KDC · LDAP · DNS) + SQL Server 2022\njoined with SSSD + keytab · one client per distro\nruns the mssql-tds GSSAPI tests" as kerb <<dev>>
+    component "<b>cargo-fuzz</b> · 10 targets\ntoken stream · TdsClient · bulk copy ·\nconnection provider · parameter encoding …" as tds_fuzz <<dev>>
+    component "<b>Criterion benchmarks</b>\nmssql-tds/benches: perf · decimal · sync decoder …\nmssql-tds-bench: connection · rows · prepared ·\nprocedures · bulk · data types (+ perf-lab scripts)" as tds_bench <<dev>>
+    component "<b>mssql-tds-cli</b>\nREPL for manual testing" as cli <<dev>>
+  }
+  package "mssql-odbc  (mssqlodbc driver)" as T_ODBC {
+    component "<b>Rust unit tests</b> ≈ 2,510" as odbc_rust <<dev>>
+    component "<b>ODBC e2e</b> — C++ GoogleTest (mssql-odbc/tests/e2e)\n457 tests + 211 concurrent variants · 58 files\ncalled through the Driver Manager (Windows DM, unixODBC)\nrun_e2e.sh / .ps1 · parity mode --compare-with-msodbcsql" as e2e <<dev>>
+    component "<b>cargo-fuzz</b> · 9 targets\nFFI execute · bound parameters ·\nconnection string · conversions …" as odbc_fuzz <<dev>>
+    component "<b>mssql-odbc-bench</b>\nC++ harness through the ODBC API\n(+ perf-lab scripts)" as odbc_bench <<dev>>
+    component "<b>mssql-python test suite</b> (pytest) on Linux\npinned revision (.pipeline/mssql-python-revision.txt)\nits bundled msodbcsql18 replaced by mssql-odbc" as mspy_odbc <<ms>>
+  }
+  package "mssql-py-core  (Python bindings)" as T_PY {
+    component "<b>pytest</b> ≈ 1,260 tests in 107 files\n+ <b>Rust tests</b> ≈ 580 (incl. live pool contracts)\n+ SQL-auth pool-key contracts with the released mssql-python" as py_tests <<dev>>
+    component "<b>long-haul bulk copy</b> (pytest -m longhaul)\n30 min each: BCP and BCP Arrow" as py_longhaul <<dev>>
+    component "<b>Private Link smoke</b> (pytest)\nwheel in an ACI container inside the VNet" as py_smoke <<dev>>
+    component "<b>mssql-python test suite</b> (pytest) on macOS\nbuilt with mssql-py-core" as mspy_mac <<ms>>
+  }
+  package "mssql-sqlcmd · mssql-rs · mssql-js" as T_OTHER {
+    component "<b>mssql-sqlcmd</b>: Rust tests ≈ 510" as sqlcmd_rust <<dev>>
+    component "<b>mssql-rs</b>: Rust tests ≈ 390" as mrs_rust <<dev>>
+    component "<b>mssql-js</b>: AVA tests 88 (20 files)\n+ Rust tests 15" as js_tests <<dev>>
+  }
+  component "<b>mssql-mock-tds</b> (+ mssql-mock-tds-py)\nfake TDS server · per-run test TLS certificates\nused by tests of mssql-tds, mssql-odbc,\nmssql-py-core and mssql-sqlcmd" as mock <<dev>>
+}
+
+package "EXTERNAL · reference driver (msodbcsql repo)" as P_REF {
+  component "<b>msodbcsql18</b> — C++ ODBC Driver 18\nretail 18.6.2.1: e2e parity and stress comparison\npinned release: ODBC performance comparison\ndevelopment build 196395: native JSON parity" as msodbc <<ms>>
+}
+
+package "EXTERNAL · test infrastructure" as P_INFRA {
+  database "<b>SQL Server 2025</b>\nLinux: mssql/server:2025-latest containers\nWindows: agents with SQL Server 2025\nmacOS: in Colima · ARM64: on-demand x64 SQL host" as sql <<svc>>
+  database "<b>Azure SQL Database</b>\nvia Private Link with managed identity" as azuresql <<svc>>
+  component "<b>Linux test images (10)</b>\nUbuntu 22.04 / 24.04 · Debian 12 · Azure Linux 3\nRHEL UBI 8 / 9 · Oracle Linux 9 · SLES 15\nAlpine 3.18 / 3.21 (musl)" as distros <<os>>
+  component "<b>perf-lab VMs</b>\ndedicated host per run (PerfTest template)\ndeploy → build → run → collect → tear down" as perflab <<svc>>
+}
+
+' ---- which pipeline runs what
+valid --> P_T : every suite except fuzz,\nbenchmarks and stress
+fuzzpl --> tds_fuzz
+fuzzpl --> odbc_fuzz
+stresspl --> e2e : concurrent variants
+tdsperfpl --> tds_bench
+odbcperfpl --> odbc_bench
+
+' ---- what the tests run against
+P_T --> sql : live tests
+P_T --> distros : main: Rust tests +\nODBC e2e in each image
+py_smoke --> azuresql
+tds_bench --> perflab
+odbc_bench --> perflab
+e2e ..> msodbc : same tests,\nverdicts compared
+odbc_bench ..> msodbc : speed compared
+
+' ---- layout only: keep pipelines | tests | infrastructure in three columns
+valid -[hidden]-> tds_rust
+valid -[hidden]-> kerb
+valid -[hidden]-> cli
+valid -[hidden]-> odbc_rust
+valid -[hidden]-> mspy_odbc
+valid -[hidden]-> py_tests
+valid -[hidden]-> py_longhaul
+valid -[hidden]-> py_smoke
+valid -[hidden]-> mspy_mac
+valid -[hidden]-> sqlcmd_rust
+valid -[hidden]-> mrs_rust
+valid -[hidden]-> js_tests
+valid -[hidden]-> mock
+
+legend right
+  <b>Colour key</b>
+  |<#FFE9D6> EXTERNAL – CI pipeline (Azure DevOps) or GitHub Actions workflow |
+  |<#EEF4FC> INTERNAL – test code, test environment, benchmark or dev tool |
+  |<#FFF1D6> EXTERNAL – Microsoft reference driver or test suite (other repo) |
+  |<#E6F4EA> EXTERNAL – SQL Server, Azure SQL, perf-lab VMs |
+  |<#F3E8F7> EXTERNAL – OS images |
+  <b>When</b>: every PR → PR validation, benchmark-pipeline, GitHub Actions ·
+  every merge to main → GH-CI Build and Test · every 3 h → fuzz ·
+  weekly → stress (Sunday), TDS perf baselines (Monday) ·
+  on demand → ODBC perf, Long-Haul BCP, native JSON parity
+  <b>Not shown</b>: build and release pipelines (OneBranch official builds,
+  PyPI / NuGet / crates.io releases), CI image sync, version-bump and branch-sync pipelines
+endlegend
+@enduml

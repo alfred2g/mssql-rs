@@ -1,0 +1,196 @@
+@startuml mssql-rs-functionality
+' Functionality (runtime) view of the system around microsoft/mssql-rs, including msodbcsql (ODBC Driver 18),
+' mssql-python, sqlcmd and bcp. Same content as mssql-rs-whole-system.puml without tests, benchmarks, dev tools,
+' CI services and package-registry boxes (registries are listed in the legend). Tests and CI: mssql-rs-tests.puml.
+' Snapshot: microsoft/mssql-rs main @ 4dfb6cf (2026-12-04). msodbcsql internals are taken from the msodbcsql
+' source files and behaviours that mssql-rs code and docs cite (sqlcconn.cpp, sqlctokn.cpp, SNI_FedAuth.cpp, ...).
+skinparam defaultFontName "DejaVu Sans"
+skinparam defaultFontSize 12
+skinparam shadowing false
+skinparam ArrowColor #555555
+skinparam ArrowFontSize 10
+skinparam ArrowFontColor #333333
+skinparam nodesep 16
+skinparam ranksep 70
+skinparam legendBackgroundColor #FAFAFA
+skinparam legendFontSize 11
+skinparam package {
+  BorderColor #777777
+  FontSize 14
+  FontStyle bold
+}
+skinparam component {
+  BackgroundColor<<int>> #DCEBFF
+  BorderColor<<int>> #1F5FBF
+  BackgroundColor<<ms>> #FFF1D6
+  BorderColor<<ms>> #C77700
+  BackgroundColor<<other>> #F2F2F2
+  BorderColor<<other>> #999999
+  BackgroundColor<<app>> #FFFFFF
+  BorderColor<<app>> #555555
+  BackgroundColor<<svc>> #E6F4EA
+  BorderColor<<svc>> #2E7D32
+  BackgroundColor<<os>> #F3E8F7
+  BorderColor<<os>> #7B1FA2
+}
+skinparam database {
+  BackgroundColor<<svc>> #E6F4EA
+  BorderColor<<svc>> #2E7D32
+}
+hide stereotype
+left to right direction
+
+title SQL Server client connectivity — functionality only (no tests, benchmarks or CI)\nthe system around microsoft/mssql-rs, including msodbcsql (ODBC Driver 18), mssql-python, sqlcmd and bcp\n<size:11>Snapshot: mssql-rs main @ 4dfb6cf (2026-12-04) · solid arrow = calls / uses · dashed arrow = optional or behaviour reference · tests and CI: mssql-rs-tests.svg</size>
+
+package "EXTERNAL · applications & users" as P_APPS {
+  component "Rust apps (tokio)" as rustapp <<app>>
+  component "Python apps\nDB-API 2.0" as pyapp <<app>>
+  component "Node.js apps" as nodeapp <<app>>
+  component "ODBC apps\nC / C++ · pyodbc · PHP · R · BI tools …" as odbcapp <<app>>
+  actor "people · scripts · CI jobs · AI agents" as user
+}
+
+package "EXTERNAL · open-source Rust crates" as P_OSS {
+  component "3rd-party crates built on mssql-tds\nsqlx-mssql-rs-core · neotales-sqlx-mssql …" as thirdparty <<app>>
+  component "tiberius (community TDS crate)" as tiberius <<app>>
+}
+
+package "EXTERNAL · Microsoft drivers & tools (other repos)" as P_MS {
+  package "microsoft/mssql-python  (PyPI: mssql-python)" as P_MSPY {
+    component "mssql_python — DB-API 2.0 layer\nconnection pooling\nEntra tokens via azure-identity\n(ActiveDirectoryDefault, DeviceCode, …)" as mspy <<ms>>
+    component "ddbc_bindings (C++ pybind11)\nDDBC: loads an ODBC driver directly,\nwithout a Driver Manager\nmsodbcsql18 by default (pip: mssql-python-odbc)\nmssqlodbc opt-in: MSSQL_PYTHON_NATIVE_PROVIDER" as ddbc <<ms>>
+  }
+  package "msodbcsql product (separate Microsoft repo) — ODBC Driver 18 + command-line utilities (mssql-tools18)" as P_MSODBC {
+    component "sqlcmd (ODBC) 18.x — sqlcmd.exe / sqlcmd\nCLI · scripting · GO batches · text output\nown messages from SQLCMD.rll\nEVERY query goes through ODBC" as sqlcmd <<ms>>
+    component "bcp\nbulk import / export · format files" as bcp <<ms>>
+    package "msodbcsql18 — Microsoft ODBC Driver 18 for SQL Server (C++)\nmsodbcsql18.dll · libmsodbcsql-18.x.so · libmsodbcsql.18.dylib" as P_DRV {
+      component "ODBC 3.x API + SQL Server extensions\nconnect · execute · fetch · descriptors · SQLGetInfo\nbcp_* bulk-copy API (used by bcp)" as drvapi <<ms>>
+      component "data conversion + TDS protocol\nC types ⇄ SQL types · tokens · RPC\nAlways Encrypted (cert store, Azure Key Vault, enclaves)\nidle connection resiliency" as drvtds <<ms>>
+      component "authentication\nSQL login · Kerberos / NTLM (SSPI, GSSAPI)\nEntra: Password · Integrated · Interactive · MSI · ServicePrincipal\n+ pre-acquired access token\nIntegrated / Interactive: mssql-auth.dll (Windows),\nKerberos → ADFS WS-Trust (Linux, macOS)" as drvauth <<ms>>
+      component "SNI network layer\nTCP · named pipes + shared memory (Windows)\nSSRP · MultiSubnetFailover · DNS cache\nTLS: Schannel (Windows) / OpenSSL" as drvsni <<ms>>
+    }
+  }
+  component "sqlcmd (Go) — go-sqlcmd\nseparate tool on go-mssqldb (pure Go)\nno ODBC, no Rust" as gosqlcmd <<other>>
+}
+
+component "ODBC Driver Manager (platform)\nodbc32.dll (Windows) · unixODBC (Linux, macOS)" as dm <<os>>
+
+package "INTERNAL · microsoft/mssql-rs  (GitHub)" as P_INT {
+  package "Products & bindings (all built on mssql-tds)" as P_SHIP {
+    component "mssql-rs  (crates.io)\nTiberius-style Rust API\ndeadpool pool · bulk + Arrow insert" as mrs <<int>>
+    component "mssql-js\nnapi-rs addon + TypeScript wrapper\nexperimental · not published" as js <<int>>
+    component "mssql-py-core → mssql_py_core (PyO3)\nsync + async connection / cursor\nbulk copy incl. Arrow · sync pool + internal async pool\nEntra token callback into Python\nused by mssql-python: bulk copy, async queries" as pycore <<int>>
+    component "mssql-odbc → mssqlodbc  (ODBC driver, alpha)\n50 ODBC C exports · handles · type conversion\nsync ODBC calls block on a per-environment tokio runtime\nbehaviour matched to msodbcsql18\nEntra: azure_identity · OneAuth · ADFS" as odbc <<int>>
+    component "mssql-sqlcmd → static library + C ABI\nlinked into sqlcmd: ~--format json\nsqlcmd diagnose · usage telemetry · i18n" as sqlcmdlib <<int>>
+  }
+  package "mssql-tds — the core async TDS engine (tokio) · crates.io" as P_TDS {
+    component "TdsConnectionProvider · TdsClient\nbatch · RPC · prepared · cursors · transactions\nbulk copy · TVP · cancel (attention)" as tdsapi <<int>>
+    component "protocol + data\ntoken parser · datatypes / collations\nAlways Encrypted (AEAD, key-store trait)" as tdsproto <<int>>
+    component "login & session\nPRELOGIN · LOGIN7 + feature extensions\nSSPI / GSSAPI · FedAuth via EntraIdTokenFactory\nrouting / redirect · session recovery" as tdslogin <<int>>
+    component "transport\nTCP · named pipes · shared memory · LocalDB\nSSRP · MultiSubnetFailover · DNS cache\nTLS: native-tls · Schannel-direct · Network.framework" as tdsnet <<int>>
+  }
+}
+
+package "EXTERNAL · network services" as P_SVC {
+  database "SQL Server\non-prem · container · LocalDB" as sqlserver <<svc>>
+  database "Azure SQL Database /\nManaged Instance\n(gateway + redirect)" as azuresql <<svc>>
+  component "SQL Server Browser\nUDP 1434 (SSRP)" as browser <<svc>>
+  component "DNS" as dns <<svc>>
+  component "Kerberos KDC /\nActive Directory" as kdc <<svc>>
+  component "Microsoft Entra ID\nIMDS (managed identity) · ADFS" as entra <<svc>>
+  component "Azure Key Vault\n(Always Encrypted keys)" as akv <<svc>>
+  component "Azure Application Insights" as appins <<svc>>
+}
+
+package "EXTERNAL · OS / platform libraries" as P_OS {
+  component "TLS: Schannel · OpenSSL ·\nNetwork.framework" as tlslib <<os>>
+  component "Kerberos: SSPI secur32.dll ·\nlibgssapi_krb5" as gsslib <<os>>
+  component "crypto: CNG · OpenSSL ·\nSecurity.framework" as cryptolib <<os>>
+  component "LocalDB API\nsqluserinstance.dll" as localdbapi <<os>>
+  component "OneAuth: mssql-auth.dll\n(Windows)" as oneauth <<os>>
+}
+
+' ---- applications
+rustapp --> mrs : Client / Pool
+rustapp --> tdsapi : low-level API
+thirdparty --> tdsapi
+tiberius <.. mrs : copies its API
+pyapp --> mspy : DB-API
+nodeapp --> js
+odbcapp --> dm : ODBC API
+user --> sqlcmd
+user --> bcp
+user --> gosqlcmd
+
+' ---- mssql-python
+mspy --> ddbc
+mspy --> pycore
+mspy --> entra : azure-identity
+ddbc --> drvapi
+ddbc ..> odbc : opt-in provider
+
+' ---- sqlcmd, bcp, Driver Manager
+sqlcmd --> dm : queries
+sqlcmd --> sqlcmdlib : static link
+bcp --> drvapi : ODBC + bcp_* API
+dm --> drvapi
+dm --> odbc
+gosqlcmd --> sqlserver : TDS (go-mssqldb)
+
+' ---- inside msodbcsql18
+drvapi --> drvtds
+drvtds --> drvauth
+drvtds --> drvsni
+drvsni --> sqlserver : TDS
+drvsni --> azuresql : TDS
+drvsni --> browser
+drvsni --> dns
+drvsni --> tlslib
+drvauth --> gsslib
+drvauth --> oneauth
+drvauth --> entra : MSI · service principal\n· password · ADFS
+drvtds --> akv : AE keys
+
+' ---- INTERNAL bindings on the core
+mrs --> tdsapi
+js --> tdsapi
+pycore --> tdsapi
+odbc --> tdsapi
+sqlcmdlib --> tdsapi : diagnose probes (64-bit)
+sqlcmdlib --> appins : 1 usage event / run
+odbc --> entra : azure_identity
+odbc --> oneauth
+odbc ..> drvapi : behaviour reference
+
+' ---- inside mssql-tds
+tdsapi --> tdsproto
+tdsproto --> tdslogin
+tdslogin --> tdsnet
+tdsnet --> sqlserver : TDS 7.4 / 8.0
+tdsnet --> azuresql : TDS 8.0 strict TLS
+tdsnet --> browser
+tdsnet --> dns
+tdsnet --> tlslib
+tdsnet --> localdbapi
+tdslogin --> gsslib
+tdsproto --> cryptolib
+gsslib --> kdc
+oneauth --> entra
+
+legend right
+  <b>Colour key</b>
+  |<#DCEBFF> INTERNAL – microsoft/mssql-rs component |
+  |<#FFF1D6> EXTERNAL – Microsoft driver or tool in another repo |
+  |<#F2F2F2> EXTERNAL – related tool not built on either stack |
+  |<#FFFFFF> EXTERNAL – applications, open-source crates |
+  |<#E6F4EA> EXTERNAL – network service |
+  |<#F3E8F7> EXTERNAL – OS / platform library, ODBC Driver Manager |
+  <b>Two TDS stacks reach SQL Server</b>: msodbcsql18 (C++) and mssql-tds (Rust).
+  sqlcmd queries, bcp and mssql-python's default provider use msodbcsql18;
+  every INTERNAL product uses mssql-tds.
+  <b>How the pieces ship</b>: crates.io → mssql-tds, mssql-rs ·
+  PyPI mssql-python-rs → mssql_py_core + mssqlodbc ·
+  PyPI mssql-python-odbc → msodbcsql18 for mssql-python ·
+  NuGet mssql-sqlcmd (Azure Artifacts) → linked into sqlcmd by the msodbcsql build
+endlegend
+@enduml
